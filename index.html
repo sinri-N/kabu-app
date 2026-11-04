@@ -195,6 +195,7 @@ svg text.gt { fill: var(--ink); font-weight: 500; }
 .foot { display: flex; justify-content: space-between; padding: 10px 14px; font-size: 13px; background: var(--bg); }
 .pad { padding: 4px 14px 10px; }
 .pad > small { display: block; margin-top: 8px; }
+.wbar { height: 4px; width: 72px; margin: 4px 0 0 auto; border-radius: 2px; background: var(--line, rgba(128,128,128,.25)); overflow: hidden; } .wbar i { display: block; height: 100%; background: var(--accent); }
 .seg2.scope button { font-size: 13px; padding-inline: 2px; line-height: 1.25; }
 .panel.dec { padding: 12px 14px; font-size: 14px; } .panel.dec p { margin: 6px 0 0; }
 .sec2 { font-size: 12px; color: var(--mute); }
@@ -583,13 +584,37 @@ function homeBody() {
   return ({ hold: bodyHold, fills: bodyFills, news: bodyNews, watch: bodyWatch })[htab](D);
 }
 // 行をタップすると、その下に詳細(取得単価など)と操作ボタンが開く
-function holdingRow(key, name, sub, pnl, pctVal, detail) {
+function holdingRow(key, name, sub, pnl, pctVal, detail, alt) {
   const open = openHold === key, toggle = () => { openHold = open ? null : key; drawHome(); };
   const row = h("div", { class: "tr two" + (open ? " open" : ""), role: "button", tabindex: "0", "aria-expanded": String(open), onclick: toggle,
     onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
     h("div", { class: "nm" }, h("b", null, name, " ", h("span", { class: "chev" }, open ? "⌃" : "⌄")), h("small", { class: "num" }, sub)),
-    h("div", { class: `r num ${signCls(pnl)}` }, h("div", { class: "pnl" }, pnl ? h("span", { class: "arw" }, pnl > 0 ? "▲" : "▼") : null, signYen(pnl)), h("small", null, pct(pctVal))));
+    alt ? alt : h("div", { class: `r num ${signCls(pnl)}` }, h("div", { class: "pnl" }, pnl ? h("span", { class: "arw" }, pnl > 0 ? "▲" : "▼") : null, signYen(pnl)), h("small", null, pct(pctVal))));
   return open ? [row, detail] : row;
+}
+// 保有表の見せ方: 損益 / 構成比 / 推移(直近の株価の小さなグラフ)
+let holdView = ["weight", "trend"].includes(LS.get("kb.holdview")) ? LS.get("kb.holdview") : "pl";
+const holdLabel = (n) => (n && holdView === "weight" ? "構成比" : n && holdView === "trend" ? "直近の推移" : "損益");
+function holdToggle() {
+  return h("div", { class: "seg2 hv", role: "group", "aria-label": "保有の表示", style: "grid-template-columns: repeat(3, 1fr); margin: 0 0 8px" },
+    [["pl", "損益"], ["weight", "構成比"], ["trend", "推移"]].map(([k, label]) => h("button", { "aria-pressed": String(holdView === k), style: "min-height:36px;font-size:13px",
+      onclick: () => { holdView = k; LS.set("kb.holdview", k); drawHome(); } }, label)));
+}
+function sparkline(vals) {
+  const W = 72, H = 26, lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * W).toFixed(1)},${(H - 2 - (v - lo) / span * (H - 4)).toFixed(1)}`).join(" ");
+  const NS = "http://www.w3.org/2000/svg", s = (t, at) => { const e = document.createElementNS(NS, t); Object.entries(at).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": "直近の株価の推移" });
+  svg.append(s("polyline", { points: pts, fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  return svg;
+}
+// 右側の表示。view が pl のときは null(ふだんの損益表示)。weightOf: 銘柄の構成比(%)
+function holdAlt(t, weightOf) {
+  if (holdView === "weight") { const w = weightOf(t); return h("div", { class: "r num" }, h("div", { class: "pnl" }, w == null ? "-" : `${w.toFixed(1)}%`),
+    h("div", { class: "wbar" }, h("i", { style: `width:${Math.min(100, (w || 0) * 2.5)}%` }))); }
+  if (holdView === "trend") { const v = (cache.D.spark || {})[t]; if (!v) return h("div", { class: "r num mute" }, "-");
+    const ch = (v[v.length - 1] / v[0] - 1) * 100; return h("div", { class: `r num ${signCls(ch)}` }, sparkline(v), h("small", null, `${v.length - 1}日 ${pct(ch)}`)); }
+  return null;
 }
 function holdDetail(cells, code, withRecord, why) {
   const go = (kind) => () => { prefill = { kind, ticker: code }; tab = "record"; render(); window.scrollTo(0, 0); };
@@ -602,20 +627,24 @@ function holdDetail(cells, code, withRecord, why) {
 function bodyHold(D) {
   if (scope !== "me") {
     const a = acctOf(D);
-    return h("div", null, h("div", { class: "hd two" }, h("span", null, "銘柄 / 評価額"), h("span", { style: "text-align:right" }, "損益")),
+    const total = a.holdings.reduce((sum, p) => sum + p.price * p.shares, 0) + (a.cash || 0), weightOf = (t) => (a.holdings.find((p) => p.ticker === t) ? (a.holdings.find((p) => p.ticker === t).price * a.holdings.find((p) => p.ticker === t).shares) / total * 100 : null);
+    return h("div", null, a.holdings.length ? holdToggle() : null, h("div", { class: "hd two" }, h("span", null, "銘柄 / 評価額"), h("span", { style: "text-align:right" }, holdView === "weight" ? "構成比" : holdView === "trend" ? "直近の推移" : "損益")),
       a.holdings.length ? a.holdings.map((p) => { const buy = D.fills.find((f) => f.key === a.key && f.name === p.name && f.side === "buy"), bought = p.bought_on || (buy && buy.date);
         return holdingRow(p.ticker, p.name, `${p.shares}株 · 評価 ${yen(p.price * p.shares)}`, (p.price - p.entry) * p.shares, p.pct,
-          holdDetail([["取得単価", one1(p.entry)], ["現在値", one1(p.price)], ["損切りライン", p.stop ? one1(p.stop) : "-"], ["取得日", bought ? bought.slice(5).replace("-", "/") : "-"]], shortCode(p.ticker), false, buy && buy.reason)); }) : h("div", { class: "none" }, "保有なし", h("small", null, "Claudeが買うと、ここに並びます")),
+          holdDetail([["取得単価", one1(p.entry)], ["現在値", one1(p.price)], ["損切りライン", p.stop ? one1(p.stop) : "-"], ["取得日", bought ? bought.slice(5).replace("-", "/") : "-"]], shortCode(p.ticker), false, buy && buy.reason), holdAlt(p.ticker, weightOf)); }) : h("div", { class: "none" }, "保有なし", h("small", null, "Claudeが買うと、ここに並びます")),
+      holdView === "weight" && a.holdings.length ? h("div", { class: "tr two" }, h("div", { class: "nm" }, h("b", null, "現金")), h("div", { class: "r num" }, h("div", { class: "pnl" }, `${((a.cash || 0) / total * 100).toFixed(1)}%`), h("div", { class: "wbar" }, h("i", { style: `width:${Math.min(100, (a.cash || 0) / total * 250)}%` })))) : null,
       a.pending.length ? h("div", { class: "sec" }, "あすの寄付きの注文(仮想)") : null,
       a.pending.map((o) => h("div", { class: "tr two" }, h("div", { class: "nm" }, h("span", { class: `tag ${o.side}` }, o.side === "buy" ? "買" : "売"), `${o.name} ${o.shares}株`), h("small", { class: "r" }, o.reason))));
   }
   const s = cache.realState || { holdings: {}, cash: 0 }, info = {}; (D.real || []).forEach((r) => { info[r.ticker] = r; });
   const hs = Object.entries(s.holdings || {}), sells = cache.trades.filter((t) => t.side === "sell").slice(0, 5);
-  return h("div", null, h("div", { class: "hd two" }, h("span", null, "銘柄 / 評価額"), h("span", { style: "text-align:right" }, "損益")),
+  const val = (t, p) => (info[t] && info[t].price ? info[t].price : p.entry_price || 0) * p.shares, total = hs.reduce((sum, [t, p]) => sum + val(t, p), 0) + Math.max(s.cash || 0, 0);
+  const weightOf = (t) => (s.holdings[t] && total ? val(t, s.holdings[t]) / total * 100 : null);
+  return h("div", null, hs.length ? holdToggle() : null, h("div", { class: "hd two" }, h("span", null, "銘柄 / 評価額"), h("span", { style: "text-align:right" }, holdView === "weight" ? "構成比" : holdView === "trend" ? "直近の推移" : "損益")),
     hs.length ? hs.map(([t, p]) => { const r = info[t] || {};
       return holdingRow(t, `${r.name || nameOfTicker(t)}${p.margin ? "(信用買建)" : ""}`, `${p.shares}株` + (r.price ? ` · 評価 ${yen(r.price * p.shares)}` : ""),
         r.pnl != null ? r.pnl : 0, r.pct != null ? r.pct : 0,
-        holdDetail([["取得単価", one1(p.entry_price)], ["現在値", r.price ? one1(r.price) : "-"], ["区分", p.margin ? "信用買建" : "現物"]], shortCode(t), true)); }) : h("div", { class: "none" }, "いま持っている株はありません", h("small", null, "記録タブから買いを記録できます")),
+        holdDetail([["取得単価", one1(p.entry_price)], ["現在値", r.price ? one1(r.price) : "-"], ["区分", p.margin ? "信用買建" : "現物"]], shortCode(t), true), holdAlt(t, weightOf)); }) : h("div", { class: "none" }, "いま持っている株はありません", h("small", null, "記録タブから買いを記録できます")),
     sells.length ? [h("div", { class: "sec" }, "最近の決済"), sells.map((t) => h("div", { class: "tr" }, h("div", { class: "nm" }, h("b", null, nameOfTicker(t.ticker)), h("small", { class: "num" }, `${t.margin ? "信用 返済売り " : "売り "}${t.shares}株`)),
       h("small", { class: "num" }, "@" + t.price.toLocaleString("ja-JP")), h("div", { class: `r num ${signCls(t.pnl)}` }, h("div", { class: "pnl" }, signYen(t.pnl)), h("small", null, "諸経費込み"))))] : null);
 }
