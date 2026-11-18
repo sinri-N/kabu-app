@@ -9,7 +9,7 @@
 <title>分身体</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap">
 <style>
-/* レイアウト: 上にタイトルと更新時刻、本文は1列(PCでは幅を絞って中央)、下に固定のタブ4つ(ホーム/記録/設定/実行)。スマホ優先 */
+/* レイアウト: 上にタイトルと更新時刻、本文は1列(PCでは幅を絞って中央)、下に固定のタブ5つ(ホーム/市場/記録/設定/実行)。スマホ優先 */
 :root {
   --bg: #f3f2ee; --panel: #fbfaf7; --ink: #1d2433; --mute: #667085; --line: #dedbd2;
   --accent: #2b4a7a; --on-accent: #ffffff; --gain: #b3382c; --loss: #2563a8;
@@ -68,6 +68,15 @@ h2 { font-size: 13px; margin: 0 0 8px; color: var(--mute); letter-spacing: .12em
 .readout b { font-weight: 500; color: var(--ink); }
 .readout i, .legend i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; border-radius: 2px; }
 svg.chart { touch-action: pan-y; display: block; }
+.heat { display: flex; flex-wrap: wrap; gap: 3px; margin: 10px 0 0; }
+.tile { border: 0; border-radius: 6px; padding: 5px 6px; color: var(--on-accent); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: left; min-width: 0; overflow: hidden; font-family: var(--sans); }
+.tile b { font-size: 12px; font-weight: 700; line-height: 1.2; }
+.tile i { font-style: normal; font-size: 11px; font-family: var(--mono); }
+.tile[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+.heatleg { display: flex; justify-content: space-between; font-size: 11px; color: var(--mute); margin-top: 8px; }
+.mdet { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.mdet small { display: block; color: var(--mute); font-size: 11px; }
+.mdet b { font-family: var(--mono); font-size: 15px; font-weight: 500; }
 .sk { border-radius: 10px; background: var(--line); opacity: .5; }
 @media (prefers-reduced-motion: no-preference) { .sk { animation: pulse 1.2s ease-in-out infinite; } }
 @keyframes pulse { 50% { opacity: .22; } }
@@ -115,7 +124,7 @@ button:disabled { opacity: .5; cursor: default; }
 .btn { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-height: 40px; color: var(--ink); text-decoration: none; font-size: 14px; cursor: pointer; }
 .btn.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .res .empty { padding: 12px; color: var(--mute); }
-.tb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--panel); border-top: 1px solid var(--line); padding: 6px 0 calc(8px + env(safe-area-inset-bottom, 0px)); }
+.tb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--panel); border-top: 1px solid var(--line); padding: 6px 0 calc(8px + env(safe-area-inset-bottom, 0px)); }
 .tb[hidden] { display: none; }
 .tb button { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; border-radius: 0; background: transparent; font-size: 11px; color: var(--mute); padding: 4px 0; min-height: 50px; }
 .tb button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
@@ -299,10 +308,10 @@ function explain(e) {
 
 // ===== 画面の骨組み =====
 const app = document.getElementById("app");
-const TABS = [["home", "ホーム"], ["record", "記録"], ["config", "設定"], ["run", "実行"]];
+const TABS = [["home", "ホーム"], ["market", "市場"], ["record", "記録"], ["config", "設定"], ["run", "実行"]];
 let onRefresh = null; // 引っ張って更新したときに呼ぶ処理(画面ごとに設定。nullなら無効)
 
-const TAB_ICONS = { home: '<path d="M4 11l8-7 8 7v9H4z"/>', record: '<path d="M12 5v14M5 12h14"/>', config: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>', run: '<path d="M7 5l12 7-12 7z"/>' };
+const TAB_ICONS = { home: '<path d="M4 11l8-7 8 7v9H4z"/>', market: '<rect x="4" y="4" width="9" height="9" rx="1.5"/><rect x="15" y="4" width="5" height="5" rx="1.5"/><rect x="15" y="11" width="5" height="9" rx="1.5"/><rect x="4" y="15" width="9" height="5" rx="1.5"/>', record: '<path d="M12 5v14M5 12h14"/>', config: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>', run: '<path d="M7 5l12 7-12 7z"/>' };
 let prefill = {}; // 保有の詳細から「記録」を開くときの初期値(種類・銘柄)
 function renderTabs() {
   const tb = document.getElementById("tabbar");
@@ -316,7 +325,7 @@ function render() {
   onRefresh = null;
   renderTabs();
   if (!conn.token) return renderConnect();
-  ({ home: renderHome, record: renderRecord, config: renderConfig, run: renderRun })[tab]();
+  ({ home: renderHome, market: renderMarket, record: renderRecord, config: renderConfig, run: renderRun })[tab]();
 }
 function head(title, sub) {
   document.getElementById("title").textContent = title;
@@ -814,6 +823,43 @@ function renderConfig() {
     h("div", { class: "panel form" }, h("h2", null, conn.repo),
       h("div", { class: "actions" }, h("button", { onclick: () => { LS.del("kb.token"); conn.token = ""; render(); } }, "つなぎ直す"))));
   load();
+}
+
+// ===== 市場: 業種別の資金の流れ(保有とは関係なく、日経225全体を業種で束ねて見る) =====
+let mper = ["ret1", "ret5", "ret20"].includes(LS.get("kb.mper")) ? LS.get("kb.mper") : "ret5"; // 色に使う期間
+let msel = null; // タップして詳細を開いている業種
+const MPERS = [["ret1", "1日"], ["ret5", "5日"], ["ret20", "20日"]];
+const pct1 = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%`;
+const sectorColor = (v) => { const a = Math.min(Math.abs(v) / ({ ret1: 3, ret5: 8, ret20: 15 })[mper], 1); return `color-mix(in srgb, var(${v >= 0 ? "--gain" : "--loss"}) ${Math.round(25 + a * 75)}%, #8a90a0)`; };
+async function renderMarket(quiet) {
+  onRefresh = () => renderMarket(true);
+  if (!cache.D || quiet) {
+    if (!quiet) app.replaceChildren(head("市場"), h("div", { class: "sk", style: "height:48px" }), h("div", { class: "sk", style: "height:360px" }));
+    try { await loadHome(); } catch (e) { app.replaceChildren(head("市場"), h("div", { class: "err" }, explain(e))); return; }
+  }
+  if (tab !== "market" || !onRefresh) return;
+  drawMarket();
+}
+function drawMarket() {
+  const sf = cache.D && cache.D.sector_flows;
+  if (!sf) { app.replaceChildren(head("市場"), h("div", { class: "note" }, "業種別のデータがまだありません。次の日次処理のあとに表示されます。")); return; }
+  const rows = sf.rows.slice().sort((a, b) => b.share - a.share), sel = rows.find((r) => r.sector === msel);
+  const tiles = rows.map((r) => { const w = Math.sqrt(r.share) * 2; // 売買代金が大きいほど大きく。1業種が画面を占めないよう平方根で圧縮する
+    return h("button", { class: "tile", "aria-pressed": String(msel === r.sector), "aria-label": `${r.sector} ${pct1(r[mper])}`, style: `flex:${w.toFixed(2)} 1 ${Math.round(Math.max(48, w * 24))}px; min-height:${Math.round(38 + Math.min(w, 12) * 3)}px; background:${sectorColor(r[mper])}`,
+      onclick: () => { msel = msel === r.sector ? null : r.sector; drawMarket(); } }, h("b", null, r.sector), h("i", null, pct1(r[mper]))); });
+  const flow = (r) => r.inflow == null ? "—" : `×${r.inflow.toFixed(2)}`;
+  const det = sel ? h("div", { class: "panel", style: "margin-top:10px" }, h("h2", null, `${sel.sector}(${sel.n}銘柄)`),
+    h("div", { class: "mdet" }, MPERS.map(([k, label]) => h("div", null, h("small", null, `${label}の騰落率`), h("b", { class: sel[k] >= 0 ? "gain" : "loss" }, pct1(sel[k])))),
+      h("div", null, h("small", null, "資金流入度"), h("b", { class: sel.inflow > 1.05 ? "gain" : sel.inflow < 0.95 ? "loss" : "" }, flow(sel))),
+      h("div", null, h("small", null, "売買代金の割合"), h("b", null, `${sel.share.toFixed(1)}%`))),
+    h("div", { class: "mute", style: "font-size:12px;margin-top:8px" }, "資金流入度は、直近5日の1日あたり売買代金を、その前20日の平均で割った値です。1.0より上なら、お金が集まり始めています。")) : null;
+  app.replaceChildren(head("市場", `${sf.as_of.slice(5).replace("-", "/")} 時点`),
+    h("div", { class: "panel" }, h("h2", null, "業種別の資金の流れ"),
+      h("div", { class: "mute", style: "font-size:12px" }, "日経225を業種で束ねています。大きさは売買代金、色は騰落率(業種内の中央値)です。タップで詳細。"),
+      h("div", { class: "seg2", role: "group", "aria-label": "期間", style: "grid-template-columns: repeat(3, 1fr); margin-top:10px" },
+        MPERS.map(([k, label]) => h("button", { "aria-pressed": String(mper === k), onclick: () => { mper = k; LS.set("kb.mper", k); drawMarket(); } }, label))),
+      h("div", { class: "heat" }, tiles),
+      h("div", { class: "heatleg" }, h("span", null, "下落"), h("span", null, "横ばい"), h("span", null, "上昇"))), ...(det ? [det] : []));
 }
 
 // ===== 実行 =====
